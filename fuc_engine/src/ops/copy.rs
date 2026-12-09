@@ -4,10 +4,7 @@ use std::{
     fs, io,
     marker::PhantomData,
     path::Path,
-    sync::atomic::{AtomicU64, Ordering},
 };
-
-static TMP_SYMLINK_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 use bon::Builder;
 
@@ -190,7 +187,7 @@ mod compat {
     use rustix::{
         fs::{
             AtFlags, CWD, FileType, Mode, OFlags, RawDir, StatxFlags, copy_file_range, linkat,
-            mkdirat, openat, readlinkat, renameat, statx, symlinkat, unlinkat,
+            mkdirat, openat, readlinkat, statx, symlinkat, unlinkat,
         },
         io::Errno,
         thread::{UnshareFlags, unshare_unsafe},
@@ -202,7 +199,6 @@ mod compat {
             IoErr,
             compat::DirectoryOp,
             concat_cstrs,
-            copy::{Ordering, TMP_SYMLINK_COUNTER},
             join_cstr_paths, path_buf_to_cstring,
         },
     };
@@ -713,24 +709,8 @@ mod compat {
 
         let create_result = match symlinkat(&from_symlink, &to_dir, file_name) {
             Err(Errno::EXIST) if force => (|| -> Result<(), Errno> {
-                let tmp_name = loop {
-                    let candidate = CString::new(format!(
-                        ".fuc-symlink-{}-{}",
-                        std::process::id(),
-                        TMP_SYMLINK_COUNTER.fetch_add(1, Ordering::Relaxed),
-                    ))
-                    .unwrap();
-                    match symlinkat(&from_symlink, &to_dir, &candidate) {
-                        Err(Errno::EXIST) => continue,
-                        Ok(()) => break candidate,
-                        Err(e) => return Err(e),
-                    }
-                };
-                if let Err(e) = renameat(&to_dir, &tmp_name, &to_dir, file_name) {
-                    let _ = unlinkat(&to_dir, &tmp_name, AtFlags::empty());
-                    return Err(e);
-                }
-                Ok(())
+                unlinkat(&to_dir, file_name, AtFlags::empty())?;
+                symlinkat(&from_symlink, &to_dir, file_name)
             })(),
             r => r,
         };
@@ -774,7 +754,6 @@ mod compat {
         ops::{
             IoErr,
             compat::DirectoryOp,
-            copy::{Ordering, TMP_SYMLINK_COUNTER},
         },
     };
 
@@ -902,25 +881,8 @@ mod compat {
                         };
                         match create_symlink(&to) {
                             Err(e) if force && e.kind() == io::ErrorKind::AlreadyExists => {
-                                let parent = to.parent().unwrap_or_else(|| Path::new("."));
-                                let tmp_path = loop {
-                                    let candidate = parent.join(format!(
-                                        ".fuc-symlink-{}-{}",
-                                        std::process::id(),
-                                        TMP_SYMLINK_COUNTER.fetch_add(1, Ordering::Relaxed),
-                                    ));
-                                    match create_symlink(&candidate) {
-                                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                                            continue;
-                                        }
-                                        Ok(()) => break candidate,
-                                        Err(e) => return Err(e),
-                                    }
-                                };
-                                if let Err(e) = fs::rename(&tmp_path, &to) {
-                                    let _ = fs::remove_file(&tmp_path);
-                                    return Err(e);
-                                }
+                                fs::remove_file(&to)?;
+                                create_symlink(&to)?;
                             }
                             r => r?,
                         }
