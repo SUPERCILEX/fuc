@@ -1,10 +1,4 @@
-use std::{
-    borrow::Cow,
-    fmt::Debug,
-    fs, io,
-    marker::PhantomData,
-    path::Path,
-};
+use std::{borrow::Cow, fmt::Debug, fs, io, marker::PhantomData, path::Path};
 
 use bon::Builder;
 
@@ -195,12 +189,7 @@ mod compat {
 
     use crate::{
         Error,
-        ops::{
-            IoErr,
-            compat::DirectoryOp,
-            concat_cstrs,
-            join_cstr_paths, path_buf_to_cstring,
-        },
+        ops::{IoErr, compat::DirectoryOp, concat_cstrs, join_cstr_paths, path_buf_to_cstring},
     };
 
     struct Impl<LF: FnOnce() -> (Sender<TreeNode>, JoinHandle<Result<(), Error>>)> {
@@ -707,14 +696,19 @@ mod compat {
                 )
             })?;
 
-        let create_result = match symlinkat(&from_symlink, &to_dir, file_name) {
-            Err(Errno::EXIST) if force => (|| -> Result<(), Errno> {
-                unlinkat(&to_dir, file_name, AtFlags::empty())?;
+        match symlinkat(&from_symlink, &to_dir, file_name) {
+            Err(Errno::EXIST) if force => {
+                unlinkat(&to_dir, file_name, AtFlags::empty()).map_io_err(|| {
+                    format!(
+                        "Failed to remove symlink: {:?}",
+                        join_cstr_paths(to_path, file_name)
+                    )
+                })?;
                 symlinkat(&from_symlink, &to_dir, file_name)
-            })(),
+            }
             r => r,
-        };
-        create_result.map_io_err(|| {
+        }
+        .map_io_err(|| {
             format!(
                 "Failed to create symlink: {:?} -> {from_symlink:?}",
                 join_cstr_paths(to_path, file_name),
@@ -751,10 +745,7 @@ mod compat {
 
     use crate::{
         Error,
-        ops::{
-            IoErr,
-            compat::DirectoryOp,
-        },
+        ops::{IoErr, compat::DirectoryOp},
     };
 
     struct Impl {
@@ -869,18 +860,21 @@ mod compat {
                     if hard_link {
                         fs::hard_link(dir_entry.path(), to)?;
                     } else {
-                        let create_symlink = |dst: &Path| -> io::Result<()> {
+                        let create_symlink = |to: &Path| -> io::Result<()> {
                             #[cfg(unix)]
-                            return std::os::unix::fs::symlink(&from, dst);
+                            return std::os::unix::fs::symlink(&from, to);
                             #[cfg(windows)]
                             if fs::metadata(&from)?.file_type().is_dir() {
-                                std::os::windows::fs::symlink_dir(&from, dst)
+                                std::os::windows::fs::symlink_dir(&from, to)
                             } else {
-                                std::os::windows::fs::symlink_file(&from, dst)
+                                std::os::windows::fs::symlink_file(&from, to)
                             }
                         };
                         match create_symlink(&to) {
                             Err(e) if force && e.kind() == io::ErrorKind::AlreadyExists => {
+                                // TODO this fails on Windows with symlinks
+                                // pointing to directories  as you need to call
+                                // `fs::remove_dir`.
                                 fs::remove_file(&to)?;
                                 create_symlink(&to)?;
                             }
