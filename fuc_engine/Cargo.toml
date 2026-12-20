@@ -10,13 +10,13 @@ categories = ["filesystem"]
 license.workspace = true
 
 [dependencies]
-bon = "3.10.2"
+bon = "3.11.0"
 crossbeam-channel = "0.5.17"
 thiserror = "2.0.21"
-tracing = { version = "0.1.44", default-features = false, features = ["attributes"], optional = true }
+tracing = { version = "0.1.45", default-features = false, features = ["attributes"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1.1.5", features = ["fs", "thread", "mm", "linux_latest"] }
+rustix = { version = "1.1.6", features = ["fs", "thread", "mm", "linux_latest"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 rayon = "1.12.0"
@@ -27,6 +27,6 @@ remove_dir_all = { version = "1.0.0", features = ["parallel"] }
 [dev-dependencies]
 ftzz = "4.0.0"
 io-adapters = "0.4.0"
-rstest = { version = "0.27.0", default-features = false }
+rstest = { version = "0.29.1", default-features = false }
 supercilex-tests = { version = "0.4.23", default-features = false, features = ["api"] }
 tempfile = "3.27.0"
